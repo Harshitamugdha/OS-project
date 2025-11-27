@@ -1,74 +1,55 @@
 // src/utils/detectDeadlock.js
-/**
- * detectDirectedCycle(edges, nodes)
- * - edges: array of { id?, from: string, to: string, type? }
- * - nodes: array of node ids (strings) to ensure deterministic DFS order
- *
- * Returns: { deadlocked: boolean, cycles: Array<closedCycleArray> }
- * Each closedCycleArray is like ['P1','R1','P2','R2','P1'] (first === last).
- *
- * Behavior:
- *  - ignores trivial PRP cycles that involve only a single distinct process
- *  - normalizes cycles (lexicographically smallest rotation) and deduplicates
- */
+// Returns: { deadlocked: boolean, cycles: [ [node,...,node] ] }
 
-export function detectDirectedCycle(edges = [], nodes = []) {
-  // defensive: ensure inputs are arrays
-  if (!Array.isArray(edges)) edges = [];
-  if (!Array.isArray(nodes)) nodes = [];
-
+export function detectDirectedCycle(edges, nodes) {
   // build adjacency list
-  const adj = Object.create(null);
-  for (const e of edges) {
-    if (!e || typeof e.from === "undefined") continue;
-    const from = String(e.from);
-    const to = String(e.to);
-    if (!adj[from]) adj[from] = [];
-    adj[from].push(to);
-  }
+  const adj = {};
+  edges.forEach(e => {
+    if (!adj[e.from]) adj[e.from] = [];
+    adj[e.from].push(e.to);
+  });
 
   const visited = new Set();
   const onStack = new Set();
   const path = [];
   const cycles = [];
 
-  function addCycleIfValid(rawClosedCycle) {
-    // rawClosedCycle is closed (first === last)
-    if (!Array.isArray(rawClosedCycle) || rawClosedCycle.length < 2) return;
+  function dfs(node) {
+    visited.add(node);
+    onStack.add(node);
+    path.push(node);
 
-    // collect distinct processes in the cycle (strings starting with 'P')
-    const core = rawClosedCycle.slice(0, rawClosedCycle.length - 1);
-    const procSet = new Set(core.filter(n => String(n).startsWith("P")));
-    if (procSet.size <= 1) return; // ignore trivial PRP cycles
-
-    const normalized = normalizeCycle(rawClosedCycle);
-    // dedupe
-    if (!cycles.some(c => cyclesEqual(c, normalized))) cycles.push(normalized);
-  }
-
-  function dfs(u) {
-    visited.add(u);
-    onStack.add(u);
-    path.push(u);
-
-    const nbrs = adj[u] || [];
-    for (const v of nbrs) {
-      if (!visited.has(v)) {
-        dfs(v);
-      } else if (onStack.has(v)) {
-        const start = path.indexOf(v);
+    const neighbors = adj[node] || [];
+    for (const next of neighbors) {
+      if (!visited.has(next)) {
+        dfs(next);
+      } else if (onStack.has(next)) {
+        const start = path.indexOf(next);
         if (start !== -1) {
-          const raw = path.slice(start).concat(v); // closed cycle
-          addCycleIfValid(raw);
+          const rawCycle = path.slice(start).concat(next); // closed cycle
+
+          // Count unique processes in cycle (assumes process IDs start with "P")
+          const core = rawCycle.slice(0, rawCycle.length - 1); // remove repeated last
+          const uniqueProcs = new Set(core.filter(n => String(n).startsWith("P")));
+          if (uniqueProcs.size <= 1) {
+            // trivial cycle (single process) — ignore
+            continue;
+          }
+
+          // Normalize and add unique cycles only
+          const normalized = normalizeCycle(rawCycle);
+          if (!cycles.some(c => cyclesEqual(c, normalized))) {
+            cycles.push(normalized);
+          }
         }
       }
     }
 
     path.pop();
-    onStack.delete(u);
+    onStack.delete(node);
   }
 
-  // run DFS in order of provided nodes for determinism
+  // run DFS from every node to cover disconnected components
   for (const n of nodes) {
     if (!visited.has(n)) dfs(n);
   }
@@ -77,30 +58,28 @@ export function detectDirectedCycle(edges = [], nodes = []) {
 }
 
 
-// ---------- helpers ----------
+// ---- helpers ----
 
-function normalizeCycle(closedCycle) {
-  // closedCycle: first === last
-  const core = closedCycle.slice(0, closedCycle.length - 1);
-  if (core.length === 0) return closedCycle.slice(); // degenerate
+// Normalize cycle to canonical rotation (input: closed cycle where first===last).
+function normalizeCycle(cycle) {
+  // core without the duplicated last node
+  const core = cycle.slice(0, cycle.length - 1);
 
-  // find lexicographically smallest rotation (canonical)
   let best = null;
   for (let i = 0; i < core.length; i++) {
     const rot = core.slice(i).concat(core.slice(0, i));
-    const key = rot.join(",");
+    const key = rot.join(',');
     if (!best || key < best.key) best = { key, rot };
   }
-  // return closed canonical cycle
-  return best.rot.concat(best.rot[0]);
+  return best.rot.concat(best.rot[0]); // closed canonical cycle
 }
 
+// Exact equality check for two closed cycles
 function cyclesEqual(a, b) {
-  if (!Array.isArray(a) || !Array.isArray(b)) return false;
+  if (!a || !b) return false;
   if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
   return true;
 }
-
-// default export for convenience
-export default detectDirectedCycle;

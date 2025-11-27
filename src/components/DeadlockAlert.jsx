@@ -2,11 +2,12 @@
 import React from "react";
 
 /*
- Props:
-  result: { deadlocked: boolean, cycles: [...] }
-  graph: { processes, resources, edges }
-  onResetGraph: function
+  Props:
+    result: { deadlocked: boolean, cycles: [...] }
+    graph: current graph object { processes, resources, edges }
+    onResetGraph: function to clear the graph (optional)
 */
+
 export default function DeadlockAlert({ result, graph = { edges: [] }, onResetGraph }) {
   if (!result) return null;
 
@@ -25,14 +26,17 @@ export default function DeadlockAlert({ result, graph = { edges: [] }, onResetGr
                 </div>
               ))}
               <div style={{ marginTop: 10, color: "#6b1a1a" }}>
-                The system currently has processes waiting on each other. Break the cycle by deleting or reassigning edges.
+                The system currently has processes waiting on each other in a cycle. Use the edge controls or recovery actions (kill/preempt) to break the cycle.
               </div>
             </div>
           </div>
 
+          {/* Reset button inside the alert */}
           <div style={{ marginLeft: 12 }}>
             {typeof onResetGraph === "function" ? (
-              <button onClick={onResetGraph}>Reset Graph</button>
+              <button onClick={onResetGraph} style={{ padding: "8px 10px", borderRadius: 8 }}>
+                Reset Graph
+              </button>
             ) : null}
           </div>
         </div>
@@ -40,23 +44,29 @@ export default function DeadlockAlert({ result, graph = { edges: [] }, onResetGr
     );
   }
 
-  // only display the "No deadlock" success if allocations exist (so it's meaningful)
-  if (!hasAllocation) return null;
+  // Only show the green "No deadlock" message if at least one allocation exists.
+  if (!hasAllocation) {
+    // nothing to show yet: don't display a green "no deadlock" before any allocations exist
+    return null;
+  }
 
+  // No deadlock and there is at least one allocation -> show success
   return (
     <div className="alert alert-success" role="status" style={{ marginTop: 16, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
       <div>
         <strong>✅ No deadlock detected</strong>
         <div style={{ marginTop: 8, color: "#1b5e20" }}>
-          There are no cycles involving two or more processes. Allocations exist and no circular waits were found.
+          There are currently no cycles involving two or more processes. Requests are either unblocked or resources are allocated without circular waiting.
         </div>
       </div>
 
-      {typeof onResetGraph === "function" && (
+      {typeof onResetGraph === "function" ? (
         <div>
-          <button onClick={onResetGraph}>Reset Graph</button>
+          <button onClick={onResetGraph} style={{ padding: "8px 10px", borderRadius: 8 }}>
+            Reset Graph
+          </button>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
